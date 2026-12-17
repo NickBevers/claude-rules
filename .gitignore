@@ -31,3 +31,7 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Skill script dependencies (installed per machine with bun install)
+node_modules/
+__pycache__/
