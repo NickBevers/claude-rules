@@ -1,14 +1,15 @@
 ---
 name: ui-review-board
-description: Run a visual UI review round for an app. Capture every screen and state of the running app (Android over adb, a web app in a browser, or a TV or other app that draws its own frames), load the screenshots into a local review board where the person circles issues and pins numbered comments, then turn their marks into one numbered issue list and a standalone fix prompt that anyone can paste into an AI coding tool. Use when someone wants a "UI tweak round", "UI review", "screenshot every screen", "let me mark up the screens", "find all the small UI issues" or "polish pass" on an app.
+description: Run a visual UI review round for an app. Capture every screen and state of the running app (Android over adb, a web app in a browser, or a TV or other app that draws its own frames), load the screenshots into a local review board where the person circles issues and pins numbered comments, then turn their marks into one numbered issue list and ask what to do with it: implement the fixes, make a zip to share, or write a prompt file for another agent. Use when someone wants a "UI tweak round", "UI review", "screenshot every screen", "let me mark up the screens", "find all the small UI issues" or "polish pass" on an app.
 ---
 
 # UI review board
 
 One round gives one list of every small UI issue the person sees. You capture
 the screens. They mark them up in a browser. You read their marks back as a
-numbered list, and write it up as a fix prompt: one Markdown file that a
-non-technical person can paste into Claude or Codex to get the fixes made.
+numbered list. Then you ask what they want done with it: you implement the
+fixes, you make a zip they can share, or you write a prompt file for another
+agent.
 
 `$SKILL` below is this skill's folder: `~/.claude/skills/ui-review-board` when
 it is installed globally, or `skills/ui-review-board` inside a project. Before
@@ -47,8 +48,9 @@ round in it. Both layouts are the same:
 ```
 project.md        the scope answers from step 1, and how to reach the app
 captures.json     the web inventory from step 2
-rounds/<date>/    one folder per round: shots/, review.json, marked/, attach/,
-                  fix-prompt.md and its zip
+rounds/<date>/    one folder per round: shots/, review.json, marked/,
+                  issues.md, and the chosen output: attach/ with
+                  fix-prompt.md and its zip, or agent-prompt.md
 ```
 
 `project.md` holds what would otherwise be asked or worked out again:
@@ -58,7 +60,7 @@ rounds/<date>/    one folder per round: shots/, review.json, marked/, attach/,
   port, how to load test data, a test account if one is used, and which
   branch or PRs a round usually includes;
 - **URL-only sites:** the live URL and the login URL. Each round reviews
-  what is live, and fixes go out as a fix prompt;
+  what is live, and fixes go out as a zip or a prompt file;
 - the screen sizes;
 - what must never be triggered, with the exact controls ("the payout
   dropdown saves on change");
@@ -282,9 +284,45 @@ python3 "$SKILL"/scripts/report.py "$REVIEW_DIR"
 - Save the final list in the review folder as `issues.md`, so the next round
   can check which ones were fixed.
 
+### Ask what to do with the issues
+
+Once `issues.md` is saved, ask the person what to do with it. Do this every
+round, even when a past round chose an option. Use the question tool when
+there is one, with these three options:
+
+1. **Implement the fixes.** You make the changes in this code. Only offer this
+   when you have the code: a local project, not a URL-only site.
+2. **Make a zip to share.** A fix prompt and its screenshots in one file, for
+   someone who will hand it to Claude or Codex without you. See "The fix
+   prompt" below.
+3. **Write a prompt file for another agent.** One Markdown file that another
+   coding agent runs in this project. See "The agent prompt" below.
+
+Show the numbered issue list with the question, so they can choose with it in
+view. When they pick an option for some issues and another for the rest
+("implement 1 to 9, the rest to a prompt"), do both. Do nothing with the
+issues until they answer. Skip the question only when they already said what
+they want in this round, and say which option you are following.
+
+### Implement the fixes
+
+- Work through `issues.md` in order. Follow the project's own rules: its
+  branch and commit habits, checks, style guide and writing rules.
+- Before you build anything bigger than a style or copy change (new features,
+  changes to data or planning rules), share a short plan and wait for an OK.
+- When a mark is unclear, ask instead of guessing, as for the fix prompt.
+- Check each fix at every screen size from the review. Capture the fixed
+  screens again with the same `captures.json` entries and compare them with
+  `shots/`.
+- Tick the fixed items in `issues.md`, and report per fix number what changed
+  and how to see it. List what you skipped and why.
+
 ### The fix prompt
 
-The deliverable is `fix-prompt.md` in the review folder. Write it from
+Write this when the person chose the zip to share.
+
+The deliverable is `fix-prompt.md` in the review folder, zipped with
+`attach/` (see step 6). Write it from
 `fix-prompt-template.md` next to this file. Assume two things:
 
 - **You have no access to the code.** Describe every issue by what can be
@@ -318,8 +356,26 @@ Rules for the content:
   of what it changed per fix number.
 - Follow the person's writing rules in the prompt as well.
 
-Show the person the path to `fix-prompt.md` and to `attach/`. Only build the
-fixes yourself when they ask for it and you have the code.
+Show the person the path to the zip, to `fix-prompt.md` and to `attach/`.
+
+### The agent prompt
+
+Write this when the person chose a prompt file for another agent. It is
+`agent-prompt.md` in the review folder. It uses the same content rules as the
+fix prompt, with these differences:
+
+- The reader is a coding agent working in the project, not a person. You may
+  name the files, components and tests you found while reading the code, but
+  only ones you checked exist. Keep the visible description too, so the agent
+  can confirm it found the right place.
+- Point to the screenshots by absolute path in `marked/` (prefer the
+  `-partN` crops) or `shots/`. Don't make `attach/` or a zip.
+- Include how to start the app, sign in and load test data, taken from
+  `project.md`, so the agent can check its own work in the browser.
+- Name the project's checks to run, and the ones it must never run.
+- Tell it to tick the fixed items in `issues.md` and to report per fix number.
+
+Show the person the path to `agent-prompt.md`.
 
 ## 6. Clean up
 
@@ -330,6 +386,6 @@ fixes yourself when they ask for it and you have the code.
   place and why.
 - Keep the round folder. It is the record of the round, and the next round
   checks `issues.md` against it.
-- Make `<round>/<project>-fixes-<date>.zip` with `fix-prompt.md` and
-  `attach/`, so the person can hand it over in one file. Tell them where it
-  is, and reveal it (`open -R <zip>` on macOS).
+- For the zip option only, make `<round>/<project>-fixes-<date>.zip` with
+  `fix-prompt.md` and `attach/`, so the person can hand it over in one file.
+  Tell them where it is, and reveal it (`open -R <zip>` on macOS).
