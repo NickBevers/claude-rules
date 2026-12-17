@@ -198,6 +198,7 @@ Proper Claude Code skills with `SKILL.md` + YAML frontmatter. Only loaded when i
 | `proposal-writer`        | "write proposal", "pitch", "estimate"               |
 | `document-generator`     | "write SOW", "project brief", "handoff document"    |
 | `qa-audit`               | "audit", "QA check", "accessibility audit"          |
+| `ui-review-board`        | "UI review", "screenshot every screen", "polish pass" |
 | `analytics-reporter`     | "analytics", "dashboard", "tracking"                |
 | `app-store-optimization` | "ASO", "app store optimization", "app listing"      |
 | `behavioral-nudge`       | "nudge", "conversion optimization", "persuasion"    |
@@ -376,6 +377,7 @@ Compared to loading all 744 lines on every interaction.
     ├── token-economy/SKILL.md         #   Standalone compression register (agent-econ, decoupled)
     ├── a11y-hawk/SKILL.md             #   Accessibility router (WCAG 2.2 AA)
     ├── ui-contrast-review/            #   SKILL.md + references/, scripts/, assets/
+    ├── ui-review-board/               #   SKILL.md + scripts/ (capture, board, fix prompt)
     ├── project-planning-handoff/      #   SKILL.md + references/
     ├── radix-to-baseui/               #   SKILL.md + references/
     ├── orchestrate/SKILL.md           #   Coordinator with subagents (Claude Code)
