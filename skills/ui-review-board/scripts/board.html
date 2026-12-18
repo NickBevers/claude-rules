@@ -153,15 +153,23 @@ function save() {
 
 function count(name) { const e = review.shots[name]; return e ? e.notes.length + (e.general.trim() ? 1 : 0) : 0; }
 
+// Builds the list once, then only updates the current row and the badges.
 function renderList() {
-  $("list").innerHTML = "";
+  const list = $("list");
+  if (list.children.length !== shots.length) {
+    list.innerHTML = "";
+    shots.forEach((name, i) => {
+      const b = document.createElement("button");
+      b.className = "shot-item";
+      b.innerHTML = `<img src="thumbs/${name}" alt="" loading="lazy" decoding="async"><span class="name">${label(name)}</span><span class="badge" hidden></span>`;
+      b.onclick = () => show(i);
+      list.appendChild(b);
+    });
+  }
   shots.forEach((name, i) => {
-    const b = document.createElement("button");
-    b.className = "shot-item"; b.setAttribute("aria-current", i === current);
-    const n = count(name);
-    b.innerHTML = `<img src="shots/${name}" alt=""><span class="name">${label(name)}</span>${n ? `<span class="badge">${n}</span>` : ""}`;
-    b.onclick = () => show(i);
-    $("list").appendChild(b);
+    const b = list.children[i], badge = b.querySelector(".badge"), n = count(name);
+    b.setAttribute("aria-current", i === current);
+    badge.hidden = !n; badge.textContent = n || "";
   });
 }
 
