@@ -1,0 +1,46 @@
+#!/bin/sh
+# Repeat a review round with no model involved: runs the saved inventory in the
+# project's workspace and prints one summary line plus any failures.
+#
+#   ui-review [project-dir|url] [--mode NAME] [--concurrency N] [--open]
+#
+# Without a target it uses the current folder. --open serves the board afterwards
+# and opens it in the browser; the board stops when the reviewer presses Finish.
+here=$(cd "$(dirname "$0")" && pwd)
+
+if [ ! -d "$here/node_modules/playwright" ]; then
+  echo "Playwright is missing. Run once: cd \"$here\" && bun install && bunx playwright install chromium"
+  exit 1
+fi
+
+target=""; open_board=0
+for arg in "$@"; do
+  case "$arg" in
+    --open) open_board=1 ;;
+  esac
+done
+case "$1" in
+  ""|--*) target="$PWD" ;;
+  *) target="$1"; shift ;;
+esac
+set -- $(printf '%s\n' "$@" | grep -v '^--open$')
+
+out=$(mktemp)
+node "$here/web.mjs" round "$target" --quiet "$@" > "$out" 2>&1
+status=$?
+cat "$out"
+dir=$(sed -n 's/^ROUND //p' "$out" | tail -1)
+rm -f "$out"
+
+if [ "$open_board" = 1 ] && [ -n "$dir" ]; then
+  log=$(mktemp)
+  python3 "$here/server.py" "$dir" > "$log" 2>&1 &
+  server=$!
+  while ! grep -q 'http://' "$log" && kill -0 "$server" 2>/dev/null; do sleep 0.2; done
+  url=$(grep -o 'http://[^ ]*' "$log" | head -1)
+  if command -v open >/dev/null; then open "$url"; else xdg-open "$url" 2>/dev/null; fi
+  echo "Board: $url (stops when you press Finish review)"
+  wait "$server"
+  rm -f "$log"
+fi
+exit $status
