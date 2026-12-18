@@ -14,7 +14,9 @@ import http.server
 import json
 import os
 import pathlib
+import shutil
 import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -34,6 +36,28 @@ SHOTS = DIR / "shots"
 DATA = DIR / "review.json"
 
 
+THUMBS = DIR / "thumbs"
+THUMB_LOCK = threading.Lock()
+
+
+def thumbnail(source):
+    """The top of the shot at 160px wide, for the sidebar. Made once with macOS sips."""
+    target = THUMBS / source.name
+    with THUMB_LOCK:
+        if target.exists() and target.stat().st_mtime >= source.stat().st_mtime:
+            return target
+        if not shutil.which("sips"):
+            return source
+        THUMBS.mkdir(exist_ok=True)
+        run = lambda *args: subprocess.run(["sips", *args], capture_output=True).returncode == 0
+        if not run("--resampleWidth", "160", str(source), "--out", str(target)):
+            return source
+        size = subprocess.run(["sips", "-g", "pixelHeight", str(target)], capture_output=True, text=True).stdout
+        if int(size.split()[-1]) > 300:
+            run("--cropToHeightWidth", "300", "160", "--cropOffset", "0", "0", str(target))
+        return target
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.unquote(urllib.parse.urlparse(self.path).path)
@@ -46,6 +70,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json({"shots": names, "title": TITLE, "viewports": viewports})
         if path == "/api/review":
             return self._json(json.loads(DATA.read_text()) if DATA.exists() else {})
+        if path.startswith("/thumbs/"):
+            source = (SHOTS / path[len("/thumbs/"):]).resolve()
+            if source.parent == SHOTS and source.suffix == ".png" and source.is_file():
+                return self._file(thumbnail(source), "image/png")
         if path.startswith("/shots/"):
             target = (SHOTS / path[len("/shots/"):]).resolve()
             # Never serve anything outside the shots folder.
