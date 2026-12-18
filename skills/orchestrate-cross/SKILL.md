@@ -1,6 +1,6 @@
 ---
 name: orchestrate-cross
-description: Run a task as a coordinator that dispatches subagents across both providers. Claude models (Opus, Sonnet, Haiku, Fable) and OpenAI models (GPT-6.1 Sol, Luna) work on scoped subtasks, with cross-provider independent review. Works from Claude Code ("/orchestrate-cross <prompt>") and Codex ("$orchestrate-cross <prompt>"). Triggers on "orchestrate across providers", "use claude and codex", "cross-model review", "mix models".
+description: Run a task as a coordinator that dispatches subagents across both providers. Claude models (Opus, Sonnet, Haiku, Fable) and OpenAI models (GPT-6.2 Sol, Luna) work on scoped subtasks, with cross-provider independent review. Works from Claude Code ("/orchestrate-cross <prompt>") and Codex ("$orchestrate-cross <prompt>"). Triggers on "orchestrate across providers", "use claude and codex", "cross-model review", "mix models".
 ---
 
 # Orchestrate across providers
@@ -67,16 +67,17 @@ when the work touches more than a handful of files or anything outward-facing.
 
 | Role | Default | Why |
 |---|---|---|
-| Builder | Native top model: `opus` in Claude Code, `gpt-6.1-sol` (`high`) in Codex | No CLI overhead, full tool access |
-| Simple builder | Native: `sonnet` or `gpt-6.1-sol` (`medium`) | Bounded coding steps |
+| Builder | Native top model: `opus` in Claude Code, `gpt-6.2-sol` (`medium`) in Codex | No CLI overhead, full tool access |
+| Simple builder | Native: `sonnet` or `gpt-6.2-sol` (`low`) | Bounded coding steps |
 | Routine | Native: `haiku` or `gpt-6-luna` (`low`) | Fixtures, doc drafts, mechanical edits, search |
-| Independent reviewer | **Foreign** top model: `opus` (`--effort high`) or `gpt-6.1-sol` (`high`) | A different model family catches different mistakes |
+| Independent reviewer | **Foreign** top model: `opus` (`--effort high`) or `gpt-6.2-sol` (`medium`) | A different model family catches different mistakes |
 | Advisor | **Foreign** top model at max effort. Default zero calls | Second opinion on a hard call |
 
 - Move a build task to the foreign lane when that provider is clearly stronger for it,
   or when the native subscription is near its usage limit. Say why in the task table.
-- Do not use `gpt-6-astra` for any role. In Codex the coordinator should be
-  `gpt-6.1-sol`. If it isn't, tell the user once (`/model`), then carry on.
+- `gpt-6.3-astra` may fill any OpenAI role. It is efficient, so it suits workers and
+  reviewers. Do not use older Astra models (`gpt-6-astra`, `gpt-6.2-astra`). In Codex
+  the coordinator should be `gpt-6.2-sol` at `medium`. If it isn't, tell the user once (`/model`), then carry on.
 - Call the advisor only for a consequential unresolved choice, a blocker after focused
   diagnosis, or a review disagreement. One scoped read-only consult per issue.
 - The budget is two usage limits, not dollars. Spread load across both. If one provider
@@ -95,7 +96,7 @@ For one or two tasks it is overhead.
   any user preference (for example "mostly Sonnet at medium or high"). It answers with one
   table row per task: lane, agent type or mode, model, effort and a one-line reason.
 - The router's pick follows the hard rules above. A review comes from the other provider
-  than the builder. No `gpt-6-astra`. A model pin in `CLAUDE.md` or `AGENTS.md` wins.
+  than the builder. No Astra model older than `gpt-6.3-astra`. A model pin in `CLAUDE.md` or `AGENTS.md` wins.
 - You keep the last word. Override a pick that breaks a rule or does not fit, and say why.
   Record the final lane, model and effort in the ledger as usual.
 - Route once per plan, and again only when the task list or the user's preference changes.
@@ -127,9 +128,27 @@ Prerequisites: <interfaces or results from earlier tasks, pasted in>
 Acceptance: <measurable criteria>
 Rules: Do not spawn subagents. Do not commit, push or run outward-facing actions.
   Run targeted checks only. Keep full logs on disk, not in your reply.
+  Read with `rg -n` and line ranges, not whole files. Never read node_modules or vendor.
+  At most <N> tool calls.
 Return exactly:
   ID | state (DONE/BLOCKED) | files changed | checks run + result | blocker or decision needed
 ```
+
+### Keep prompts lean
+
+Tokens go mostly to context that every model call sends again, not to reasoning. In a
+measured Codex review, three whole-file reads added 27k tokens that each of the next
+calls carried, for 236k input in total. Reasoning was 207 tokens. So:
+
+- Paste the 100 to 200 lines that matter into the prompt instead of listing whole
+  files to read. Allow one targeted search for context outside the excerpt.
+- Cap tool calls in the prompt: 3 for a review, more only for a writer.
+- Ask for a short, fixed reply. For a Codex reviewer, pass `--output-schema` with a
+  JSON schema of at most 8 findings (`rank`, `title`, `file`, `line`, `fix`). Writing a
+  long answer can take a third of the run.
+- Do not ask a worker to poll a long command. Have it run once in the foreground with a
+  long timeout, or run it yourself.
+- Lower effort mostly saves time, not tokens. Pick it for quality.
 
 ### Native lane
 
@@ -170,14 +189,19 @@ Writer:
 
 ```sh
 env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY codex exec \
-  -m gpt-6.1-sol -c model_reasoning_effort=high \
-  -c features.multi_agent=false \
+  -m gpt-6.2-sol -c model_reasoning_effort=medium \
+  --disable multi_agent \
   -s workspace-write -C <repo> \
   -o "$SCRATCH/T03.codex.md" \
   - < "$SCRATCH/T03.prompt.md"
 ```
 
 Read-only reviewer or advisor: use `-s read-only`. Advisor effort: `xhigh` or `max`.
+A one-shot reviewer you will not repair can add `--ephemeral` and
+`--output-schema "$SCRATCH/review.schema.json"`.
+
+- Use `--disable multi_agent`, not `-c features.multi_agent=false`: `-c` is deprecated.
+  Neither shrinks the startup context (about 14k tokens), so a lean prompt matters more.
 
 - The final reply is in the `-o` file. Repair with `codex exec resume --last` (or the
   session id) from the same directory and the same flags.
@@ -214,10 +238,10 @@ it becomes a decision for the user, not another review loop.
 Keep a running ledger in your replies (or in `docs/progress.md` if the project has one):
 
 ```
-ID  | state   | lane    | model / effort     | files            | evidence
-T01 | DONE    | native  | opus               | src/db/schema.ts | tsc ok, scoped test ok
-T02 | REVIEW  | foreign | gpt-6.1-sol / high | (review only)    | 2 findings, 1 fixed
-T03 | BLOCKED | native  | haiku              | -                | Claude usage limit hit
+ID  | state   | lane    | model / effort       | files            | evidence
+T01 | DONE    | native  | opus                 | src/db/schema.ts | tsc ok, scoped test ok
+T02 | REVIEW  | foreign | gpt-6.2-sol / medium | (review only)    | 2 findings, 1 fixed
+T03 | BLOCKED | native  | haiku                | -                | Claude usage limit hit
 ```
 
 States: `TODO → RUNNING → REVIEW → DONE`, or `BLOCKED` with a reason. Never pre-mark
