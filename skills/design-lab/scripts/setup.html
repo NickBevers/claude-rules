@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>New design lab</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 16px/1.5 system-ui, sans-serif; background: #e4e4e1; color: #1b1b19; padding: 40px 20px; }
+  form { max-width: 720px; margin: auto; background: #fff; border-radius: 12px; padding: 32px; display: grid; gap: 28px; }
+  h1 { font-size: 26px; line-height: 1.2; }
+  fieldset { border: 0; padding: 0; display: grid; gap: 8px; }
+  legend, .label { font-weight: 600; padding: 0; margin-bottom: 6px; display: block; }
+  p { color: #55554f; }
+  input:not([type]), textarea, select, button { font: inherit; color: inherit; border: 1px solid #77776f; border-radius: 6px; background: #fff; padding: 8px 12px; }
+  input:not([type]), textarea { width: 100%; }
+  textarea { min-height: 90px; resize: vertical; }
+  .choice { display: flex; gap: 10px; align-items: baseline; }
+  .model { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  .off { color: #6b6b64; }
+  button { background: #1b1b19; color: #fff; padding: 12px 20px; cursor: pointer; justify-self: start; }
+  button:disabled { background: #6b6b64; cursor: default; }
+  :focus-visible { outline: 3px solid #1f5fd0; outline-offset: 2px; }
+</style>
+<form>
+  <h1>New design lab</h1>
+  <div><label class="label" for="brief">What should it become?</label><textarea id="brief" required></textarea></div>
+  <div><label class="label" for="page">Which page?</label><input id="page" required></div>
+  <fieldset id="ambition">
+    <legend>How far may it go?</legend>
+    <label class="choice"><input type="radio" name="ambition" value="2d"> 2D, with strong type, photos and motion</label>
+    <label class="choice"><input type="radio" name="ambition" value="moment"> 2D with one special moment</label>
+    <label class="choice"><input type="radio" name="ambition" value="3d"> Full 3D or immersive</label>
+  </fieldset>
+  <fieldset>
+    <legend>How many versions per model?</legend>
+    <div id="models" style="display:grid;gap:8px"></div>
+    <p id="total" role="status"></p>
+  </fieldset>
+  <div><label class="label" for="links">Sites you like for this project (optional)</label><textarea id="links" placeholder="One link per line, with what you like about it"></textarea></div>
+  <label class="choice"><input type="checkbox" id="paid"> Paid tools for 3D models, images or music are fine, but ask me before each purchase</label>
+  <button>Start the lab</button>
+  <p id="status" role="status"></p>
+</form>
+<script>
+  const { models, draft } = __DATA__;
+  const $ = (id) => document.getElementById(id);
+  const form = document.querySelector("form");
+  const button = document.querySelector("button");
+
+  $("brief").value = draft.brief ?? "";
+  $("page").value = draft.page ?? "Homepage";
+  $("links").value = draft.links ?? "";
+  $("paid").checked = draft.paidAssets === true;
+  const ambition = [...form.elements.ambition];
+  (ambition.find((i) => i.value === draft.ambition) ?? ambition[1]).checked = true;
+
+  for (const model of models) {
+    const row = document.createElement("label");
+    const name = document.createElement("span");
+    const count = document.createElement("select");
+    row.className = "model";
+    const remark = !model.ready ? " (not logged in)" : model.sparing ? " (use sparingly)" : "";
+    name.textContent = model.name + remark;
+    name.classList.toggle("off", !model.ready);
+    count.append(...[0, 1, 2, 3, 4].map((n) => new Option(n, n)));
+    count.value = model.ready ? draft.versions?.[model.id] ?? 0 : 0;
+    count.disabled = !model.ready;
+    count.dataset.model = model.id;
+    count.onchange = check;
+    row.append(name, count);
+    $("models").append(row);
+  }
+
+  const versions = () => Object.fromEntries(
+    [...$("models").querySelectorAll("select")]
+      .map((s) => [s.dataset.model, Number(s.value)]).filter(([, n]) => n > 0));
+
+  function check() {
+    const total = Object.values(versions()).reduce((a, b) => a + b, 0);
+    button.disabled = total < 2 || total > 4;
+    $("total").textContent = `${total} in total. ${button.disabled ? "Choose two to four." : "Each one is a full build on your subscription."}`;
+  }
+  check();
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    const sent = await fetch("", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        brief: $("brief").value.trim(), page: $("page").value.trim(),
+        ambition: form.elements.ambition.value, versions: versions(),
+        links: $("links").value.trim(), paidAssets: $("paid").checked,
+      }),
+    }).then((r) => r.ok, () => false);
+    button.disabled = sent;
+    $("status").textContent = sent
+      ? "Started. You can go back to the chat."
+      : "Not sent. Is the lab still running in the chat?";
+  };
+</script>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Design lab</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; font: 15px/1.4 system-ui, sans-serif; background: #e4e4e1; color: #1b1b19; }
+  header, footer { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 10px 16px; background: #fff; }
+  h1 { font-size: 16px; margin-right: auto; }
+  button, select, textarea { font: inherit; color: inherit; border: 1px solid #77776f; border-radius: 6px; background: #fff; padding: 6px 12px; }
+  button { cursor: pointer; }
+  button[aria-pressed="true"] { background: #1b1b19; color: #fff; }
+  :focus-visible { outline: 3px solid #1f5fd0; outline-offset: 2px; }
+  .group { display: flex; gap: 6px; align-items: center; }
+  main { display: flex; gap: 12px; padding: 12px; min-height: 0; }
+  .pane { flex: 1; min-width: 0; overflow: hidden; position: relative; }
+  iframe { border: 0; background: #fff; position: absolute; top: 0; transform-origin: 0 0; }
+  textarea { flex: 1; min-width: 240px; height: 58px; resize: vertical; }
+</style>
+<header>
+  <h1></h1>
+  <div class="group" id="letters" role="group" aria-label="Version"></div>
+  <div class="group"><label for="other">Next to</label><select id="other"></select></div>
+  <div class="group" id="sizes" role="group" aria-label="Screen size">
+    <button data-width="1440">Desktop</button><button data-width="390">Phone</button>
+  </div>
+</header>
+<main></main>
+<footer>
+  <div class="group"><label for="score">Score for <b id="current"></b></label><select id="score"></select></div>
+  <textarea id="note" aria-label="Notes on this version" placeholder="What works, what does not?"></textarea>
+  <div class="group"><label for="pick">Winner</label><select id="pick"></select></div>
+  <button id="send">Send result</button>
+  <span id="status" role="status"></span>
+</footer>
+<script>
+  const lab = __DATA__;
+  const $ = (id) => document.getElementById(id);
+  const main = document.querySelector("main");
+  const storageKey = `design-lab:${lab.created}`;
+  const letters = lab.variants.map((v) => v.letter);
+  const state = {
+    active: letters[0], other: "", width: 1440, pick: "", scores: {}, notes: {},
+    ...JSON.parse(localStorage.getItem(storageKey) ?? "{}"),
+  };
+  const frames = new Map();
+
+  const option = (value, text) => new Option(text, value);
+  document.title = lab.title;
+  document.querySelector("h1").textContent = lab.title;
+  $("score").append(option("", "none"), ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => option(n, n)));
+  $("other").append(option("", "nothing"), ...letters.map((l) => option(l, l)));
+  $("pick").append(option("", "not yet"), ...letters.map((l) => option(l, l)), option("none", "none of these"));
+  for (const letter of letters) {
+    const button = document.createElement("button");
+    button.textContent = letter;
+    button.onclick = () => update({ active: letter });
+    $("letters").append(button);
+  }
+
+  function fit() {
+    const visible = [state.active, state.other].filter((l, i, all) => l && all.indexOf(l) === i);
+    // Hidden versions leave the page, so heavy 3D never runs in the background.
+    for (const [letter, pane] of frames) {
+      if (!visible.includes(letter)) { pane.remove(); frames.delete(letter); }
+    }
+    for (const letter of visible) {
+      if (frames.has(letter)) continue;
+      const pane = document.createElement("div");
+      const frame = document.createElement("iframe");
+      pane.className = "pane";
+      frame.title = `Version ${letter}`;
+      frame.src = lab.variants.find((v) => v.letter === letter).url;
+      pane.append(frame);
+      frames.set(letter, pane);
+      main.append(pane);
+    }
+    visible.forEach((letter, index) => { frames.get(letter).style.order = index; });
+    for (const pane of frames.values()) {
+      const frame = pane.firstChild;
+      const scale = Math.min(1, pane.clientWidth / state.width);
+      frame.style.width = `${state.width}px`;
+      frame.style.height = `${pane.clientHeight / scale}px`;
+      frame.style.transform = `scale(${scale})`;
+      frame.style.left = `${Math.max(0, (pane.clientWidth - state.width * scale) / 2)}px`;
+    }
+  }
+
+  function update(change = {}) {
+    Object.assign(state, change);
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    for (const b of $("letters").children) b.setAttribute("aria-pressed", b.textContent === state.active);
+    for (const b of $("sizes").children) b.setAttribute("aria-pressed", Number(b.dataset.width) === state.width);
+    $("current").textContent = state.active;
+    $("other").value = state.other;
+    $("pick").value = state.pick;
+    $("score").value = state.scores[state.active] ?? "";
+    if ($("note").value !== (state.notes[state.active] ?? "")) $("note").value = state.notes[state.active] ?? "";
+    fit();
+  }
+
+  for (const b of $("sizes").children) b.onclick = () => update({ width: Number(b.dataset.width) });
+  $("other").onchange = (e) => update({ other: e.target.value });
+  $("pick").onchange = (e) => update({ pick: e.target.value });
+  $("score").onchange = (e) => update({ scores: { ...state.scores, [state.active]: e.target.value } });
+  $("note").oninput = (e) => update({ notes: { ...state.notes, [state.active]: e.target.value } });
+  $("send").onclick = async () => {
+    if (!state.pick) {
+      $("status").textContent = "Pick a winner first, or none of these.";
+      return $("pick").focus();
+    }
+    const { pick, scores, notes } = state;
+    const sent = await fetch("", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ winner: pick, scores, notes }),
+    }).then((r) => r.ok, () => false);
+    $("send").disabled = sent;
+    $("status").textContent = sent
+      ? "Sent. You can go back to the chat."
+      : "Not sent. Is the lab still running in the chat?";
+  };
+  addEventListener("resize", fit);
+  update();
+</script>
+</html>
